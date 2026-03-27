@@ -13,6 +13,10 @@ pub(crate) struct RuntimePaths {
     pub(crate) bin_dir: PathBuf,
     /// Shell snippet containing the generated aliases.
     pub(crate) aliases_path: PathBuf,
+    /// Fish shell snippet containing generated functions.
+    pub(crate) fish_aliases_path: PathBuf,
+    /// Nushell snippet containing generated defs.
+    pub(crate) nushell_aliases_path: PathBuf,
 }
 
 impl RuntimePaths {
@@ -36,11 +40,21 @@ impl RuntimePaths {
             .map(PathBuf::from)
             .unwrap_or_else(|| haddock_home.join("aliases.sh"));
 
+        let fish_aliases_path = env::var_os("HADDOCK_FISH_ALIASES_FILE")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| haddock_home.join("aliases.fish"));
+
+        let nushell_aliases_path = env::var_os("HADDOCK_NUSHELL_ALIASES_FILE")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| haddock_home.join("aliases.nu"));
+
         Ok(Self {
             home_dir,
             config_path,
             bin_dir,
             aliases_path,
+            fish_aliases_path,
+            nushell_aliases_path,
         })
     }
 }

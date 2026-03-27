@@ -79,6 +79,12 @@ Run without installing:
 cargo run -- generate
 ```
 
+Interactive setup:
+
+```bash
+cargo run -- setup
+```
+
 Install the binary:
 
 ```bash
@@ -97,6 +103,19 @@ source "$HOME/.haddock/aliases.sh"
 This makes the generated launcher files under `~/.haddock/bin` available in your shell and loads the aliases that `haddock generate` maintains.
 
 After each `haddock generate`, the aliases file is refreshed to match the watched directories.
+
+`generate` also writes shell-native files for:
+
+- `fish`: `~/.haddock/aliases.fish`
+- `nushell`: `~/.haddock/aliases.nu`
+
+If you want `haddock` to do that interactively, run:
+
+```bash
+haddock setup
+```
+
+`setup` asks which directories to watch, installs managed shell blocks into `~/.zshrc` and `~/.bashrc`, updates common profile files when they already exist, and also configures `fish` and `nushell` when their config directories already exist. It can optionally add `haddock generate` on shell startup plus a short `ha` alias.
 
 ## Behavior
 

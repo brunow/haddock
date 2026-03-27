@@ -41,6 +41,22 @@ pub(crate) fn run(paths: &RuntimePaths) -> Result<String, String> {
             )
         })?;
     }
+    if let Some(parent) = paths.fish_aliases_path.parent() {
+        fs::create_dir_all(parent).map_err(|error| {
+            format!(
+                "failed to create fish aliases directory `{}`: {error}",
+                parent.display()
+            )
+        })?;
+    }
+    if let Some(parent) = paths.nushell_aliases_path.parent() {
+        fs::create_dir_all(parent).map_err(|error| {
+            format!(
+                "failed to create nushell aliases directory `{}`: {error}",
+                parent.display()
+            )
+        })?;
+    }
 
     cleanup_stale_launchers(&paths.bin_dir, &discovery.projects, &mut summary)?;
 
@@ -53,7 +69,9 @@ pub(crate) fn run(paths: &RuntimePaths) -> Result<String, String> {
         }
     }
 
-    write_aliases_file(&paths.aliases_path, &paths.bin_dir, &discovery.projects)?;
+    write_posix_aliases_file(&paths.aliases_path, &paths.bin_dir, &discovery.projects)?;
+    write_fish_aliases_file(&paths.fish_aliases_path, &discovery.projects)?;
+    write_nushell_aliases_file(&paths.nushell_aliases_path, &discovery.projects)?;
 
     Ok(format_summary(&summary))
 }
@@ -205,7 +223,7 @@ fn shell_quote_lossy(value: &str) -> String {
 
 /// Rewrites the aliases file so it exactly matches the current discovered
 /// projects.
-fn write_aliases_file(
+fn write_posix_aliases_file(
     aliases_path: &Path,
     bin_dir: &Path,
     projects: &[Project],
@@ -226,6 +244,70 @@ fn write_aliases_file(
             aliases_path.display()
         )
     })
+}
+
+/// Rewrites the fish aliases file using native function definitions.
+fn write_fish_aliases_file(aliases_path: &Path, projects: &[Project]) -> Result<(), String> {
+    let mut content = String::from("# haddock-generated\n");
+
+    for project in projects {
+        content.push_str("function ");
+        content.push_str(&project.command_name);
+        content.push('\n');
+        content.push_str("    cd ");
+        content.push_str(&double_quote_lossy(&project.target_dir.to_string_lossy()));
+        content.push('\n');
+        content.push_str("end\n");
+    }
+
+    fs::write(aliases_path, content).map_err(|error| {
+        format!(
+            "failed to write fish aliases file `{}`: {error}",
+            aliases_path.display()
+        )
+    })
+}
+
+/// Rewrites the nushell aliases file using env-aware definitions.
+fn write_nushell_aliases_file(aliases_path: &Path, projects: &[Project]) -> Result<(), String> {
+    let mut content = String::from("# haddock-generated\n");
+
+    for project in projects {
+        content.push_str("def --env ");
+        content.push_str(&project.command_name);
+        content.push_str(" [] {\n");
+        content.push_str("  cd ");
+        content.push_str(&double_quote_lossy(&project.target_dir.to_string_lossy()));
+        content.push('\n');
+        content.push_str("}\n");
+    }
+
+    fs::write(aliases_path, content).map_err(|error| {
+        format!(
+            "failed to write nushell aliases file `{}`: {error}",
+            aliases_path.display()
+        )
+    })
+}
+
+/// Quotes a string for safe use as a double-quoted shell literal.
+fn double_quote_lossy(value: &str) -> String {
+    let mut quoted = String::from("\"");
+
+    for character in value.chars() {
+        match character {
+            '\\' => quoted.push_str("\\\\"),
+            '"' => quoted.push_str("\\\""),
+            '$' => quoted.push_str("\\$"),
+            '\n' => quoted.push_str("\\n"),
+            '\r' => quoted.push_str("\\r"),
+            '\t' => quoted.push_str("\\t"),
+            other => quoted.push(other),
+        }
+    }
+
+    quoted.push('"');
+    quoted
 }
 
 /// Marks a generated launcher executable on Unix platforms.
@@ -258,55 +340,71 @@ mod tests {
 
     use super::run;
 
+    fn runtime_paths(home_dir: &std::path::Path, haddock_home: &std::path::Path) -> RuntimePaths {
+        RuntimePaths {
+            home_dir: home_dir.to_path_buf(),
+            config_path: haddock_home.join("config.toml"),
+            bin_dir: haddock_home.join("bin"),
+            aliases_path: haddock_home.join("aliases.sh"),
+            fish_aliases_path: haddock_home.join("aliases.fish"),
+            nushell_aliases_path: haddock_home.join("aliases.nu"),
+        }
+    }
+
     #[test]
     fn generate_updates_bin_dir_and_preserves_unmanaged_files() {
         let temp = TestDir::new();
         let home_dir = temp.path.join("home");
         let haddock_home = home_dir.join(".haddock");
-        let bin_dir = haddock_home.join("bin");
-        let aliases_path = haddock_home.join("aliases.sh");
-        let config_path = haddock_home.join("config.toml");
+        let paths = runtime_paths(&home_dir, &haddock_home);
         let watch_dir = home_dir.join("dev").join("ios");
 
-        fs::create_dir_all(&bin_dir).expect("failed to create bin dir");
+        fs::create_dir_all(&paths.bin_dir).expect("failed to create bin dir");
         fs::create_dir_all(watch_dir.join("Aucast")).expect("failed to create Aucast");
         fs::create_dir_all(watch_dir.join("Thum")).expect("failed to create Thum");
-        fs::create_dir_all(config_path.parent().expect("config parent")).expect("haddock home");
+        fs::create_dir_all(paths.config_path.parent().expect("config parent"))
+            .expect("haddock home");
 
-        fs::write(&config_path, "watch_dirs = [\"~/dev/ios\"]").expect("failed to write config");
+        fs::write(&paths.config_path, "watch_dirs = [\"~/dev/ios\"]")
+            .expect("failed to write config");
 
         fs::write(
-            bin_dir.join("obsolete"),
+            paths.bin_dir.join("obsolete"),
             "#!/bin/sh\n# haddock-generated\nexit 0\n",
         )
         .expect("failed to write stale launcher");
-        fs::write(bin_dir.join("custom"), "#!/bin/sh\nexit 0\n")
+        fs::write(paths.bin_dir.join("custom"), "#!/bin/sh\nexit 0\n")
             .expect("failed to write unmanaged launcher");
 
-        let output = run(&RuntimePaths {
-            home_dir: home_dir.clone(),
-            config_path,
-            bin_dir: bin_dir.clone(),
-            aliases_path: aliases_path.clone(),
-        })
-        .expect("generation should succeed");
+        let output = run(&paths).expect("generation should succeed");
 
         assert!(output.contains("Generated 2 launcher(s)"));
         assert!(output.contains("removed stale `obsolete`"));
-        assert!(bin_dir.join("Aucast").exists());
-        assert!(bin_dir.join("Thum").exists());
-        assert!(!bin_dir.join("obsolete").exists());
-        assert!(bin_dir.join("custom").exists());
+        assert!(paths.bin_dir.join("Aucast").exists());
+        assert!(paths.bin_dir.join("Thum").exists());
+        assert!(!paths.bin_dir.join("obsolete").exists());
+        assert!(paths.bin_dir.join("custom").exists());
 
-        let launcher = fs::read_to_string(bin_dir.join("Aucast")).expect("launcher should exist");
+        let launcher =
+            fs::read_to_string(paths.bin_dir.join("Aucast")).expect("launcher should exist");
         assert!(launcher.contains("# haddock-generated"));
         assert!(!launcher.contains("exec "));
         assert!(launcher.contains("dev/ios/Aucast"));
 
-        let aliases = fs::read_to_string(aliases_path).expect("aliases file should exist");
+        let aliases = fs::read_to_string(&paths.aliases_path).expect("aliases file should exist");
         assert!(aliases.contains("alias Aucast=\"source '"));
         assert!(aliases.contains(".haddock/bin/Aucast"));
         assert!(aliases.contains("alias Thum=\"source '"));
+
+        let fish_aliases =
+            fs::read_to_string(&paths.fish_aliases_path).expect("fish aliases should exist");
+        assert!(fish_aliases.contains("function Aucast"));
+        assert!(fish_aliases.contains("function Thum"));
+
+        let nushell_aliases =
+            fs::read_to_string(&paths.nushell_aliases_path).expect("nushell aliases should exist");
+        assert!(nushell_aliases.contains("def --env Aucast []"));
+        assert!(nushell_aliases.contains("def --env Thum []"));
     }
 
     #[test]
@@ -314,40 +412,36 @@ mod tests {
         let temp = TestDir::new();
         let home_dir = temp.path.join("home");
         let haddock_home = home_dir.join(".haddock");
-        let bin_dir = haddock_home.join("bin");
-        let aliases_path = haddock_home.join("aliases.sh");
-        let config_path = haddock_home.join("config.toml");
+        let paths = runtime_paths(&home_dir, &haddock_home);
         let watch_dir = home_dir.join("dev").join("ios");
 
-        fs::create_dir_all(&bin_dir).expect("failed to create bin dir");
+        fs::create_dir_all(&paths.bin_dir).expect("failed to create bin dir");
         fs::create_dir_all(&watch_dir).expect("failed to create watch dir");
-        fs::create_dir_all(config_path.parent().expect("config parent")).expect("haddock home");
-        fs::write(&config_path, "watch_dirs = [\"~/dev/ios\"]").expect("failed to write config");
+        fs::create_dir_all(paths.config_path.parent().expect("config parent"))
+            .expect("haddock home");
+        fs::write(&paths.config_path, "watch_dirs = [\"~/dev/ios\"]")
+            .expect("failed to write config");
 
         fs::create_dir_all(watch_dir.join("Aucast")).expect("failed to create Aucast");
-        run(&RuntimePaths {
-            home_dir: home_dir.clone(),
-            config_path: config_path.clone(),
-            bin_dir: bin_dir.clone(),
-            aliases_path: aliases_path.clone(),
-        })
-        .expect("initial generation should succeed");
+        run(&paths).expect("initial generation should succeed");
 
         fs::remove_dir_all(watch_dir.join("Aucast")).expect("failed to remove Aucast");
 
-        let output = run(&RuntimePaths {
-            home_dir,
-            config_path,
-            bin_dir: bin_dir.clone(),
-            aliases_path: aliases_path.clone(),
-        })
-        .expect("second generation should succeed");
+        let output = run(&paths).expect("second generation should succeed");
 
         assert!(output.contains("Generated 0 launcher(s)"));
         assert!(output.contains("removed stale `Aucast`"));
-        assert!(!bin_dir.join("Aucast").exists());
+        assert!(!paths.bin_dir.join("Aucast").exists());
         assert_eq!(
-            fs::read_to_string(aliases_path).expect("aliases file should exist"),
+            fs::read_to_string(&paths.aliases_path).expect("aliases file should exist"),
+            "# haddock-generated\n"
+        );
+        assert_eq!(
+            fs::read_to_string(&paths.fish_aliases_path).expect("fish aliases should exist"),
+            "# haddock-generated\n"
+        );
+        assert_eq!(
+            fs::read_to_string(&paths.nushell_aliases_path).expect("nushell aliases should exist"),
             "# haddock-generated\n"
         );
     }
@@ -357,37 +451,24 @@ mod tests {
         let temp = TestDir::new();
         let home_dir = temp.path.join("home");
         let haddock_home = home_dir.join(".haddock");
-        let bin_dir = haddock_home.join("bin");
-        let aliases_path = haddock_home.join("aliases.sh");
-        let config_path = haddock_home.join("config.toml");
+        let paths = runtime_paths(&home_dir, &haddock_home);
         let ios_watch_dir = home_dir.join("dev").join("ios");
         let rails_watch_dir = home_dir.join("dev").join("rails");
 
-        fs::create_dir_all(&bin_dir).expect("failed to create bin dir");
+        fs::create_dir_all(&paths.bin_dir).expect("failed to create bin dir");
         fs::create_dir_all(ios_watch_dir.join("WakeUpBot")).expect("failed to create WakeUpBot");
         fs::create_dir_all(rails_watch_dir.join("wakeupbot")).expect("failed to create wakeupbot");
-        fs::create_dir_all(config_path.parent().expect("config parent")).expect("haddock home");
+        fs::create_dir_all(paths.config_path.parent().expect("config parent"))
+            .expect("haddock home");
         fs::write(
-            &config_path,
+            &paths.config_path,
             "watch_dirs = [\"~/dev/ios\", \"~/dev/rails\"]",
         )
         .expect("failed to write config");
 
-        let first_output = run(&RuntimePaths {
-            home_dir: home_dir.clone(),
-            config_path: config_path.clone(),
-            bin_dir: bin_dir.clone(),
-            aliases_path: aliases_path.clone(),
-        })
-        .expect("first generation should succeed");
+        let first_output = run(&paths).expect("first generation should succeed");
 
-        let second_output = run(&RuntimePaths {
-            home_dir,
-            config_path,
-            bin_dir: bin_dir.clone(),
-            aliases_path: aliases_path.clone(),
-        })
-        .expect("second generation should succeed");
+        let second_output = run(&paths).expect("second generation should succeed");
 
         assert!(first_output.contains("Generated 2 launcher(s)"));
         assert!(second_output.contains("Generated 2 launcher(s)"));
@@ -397,18 +478,23 @@ mod tests {
         let wake_up_bot_launcher = "WakeUpBot--57616b655570426f74";
         let wakeupbot_launcher = "wakeupbot--77616b657570626f74";
 
-        assert!(bin_dir.join(wake_up_bot_launcher).exists());
-        assert!(bin_dir.join(wakeupbot_launcher).exists());
+        assert!(paths.bin_dir.join(wake_up_bot_launcher).exists());
+        assert!(paths.bin_dir.join(wakeupbot_launcher).exists());
 
-        let aliases = fs::read_to_string(aliases_path).expect("aliases file should exist");
+        let aliases = fs::read_to_string(&paths.aliases_path).expect("aliases file should exist");
         assert!(aliases.contains(&format!(
             "alias WakeUpBot=\"source '{}",
-            bin_dir.join(wake_up_bot_launcher).display()
+            paths.bin_dir.join(wake_up_bot_launcher).display()
         )));
         assert!(aliases.contains(&format!(
             "alias wakeupbot=\"source '{}",
-            bin_dir.join(wakeupbot_launcher).display()
+            paths.bin_dir.join(wakeupbot_launcher).display()
         )));
+
+        let fish_aliases =
+            fs::read_to_string(&paths.fish_aliases_path).expect("fish aliases should exist");
+        assert!(fish_aliases.contains("function WakeUpBot"));
+        assert!(fish_aliases.contains("function wakeupbot"));
     }
 
     #[test]
@@ -416,33 +502,29 @@ mod tests {
         let temp = TestDir::new();
         let home_dir = temp.path.join("home");
         let haddock_home = home_dir.join(".haddock");
-        let bin_dir = haddock_home.join("bin");
-        let aliases_path = haddock_home.join("aliases.sh");
-        let config_path = haddock_home.join("config.toml");
+        let paths = runtime_paths(&home_dir, &haddock_home);
         let watch_dir = home_dir.join("dev").join("ios");
 
-        fs::create_dir_all(&bin_dir).expect("failed to create bin dir");
+        fs::create_dir_all(&paths.bin_dir).expect("failed to create bin dir");
         fs::create_dir_all(watch_dir.join("Aucast")).expect("failed to create Aucast");
-        fs::create_dir_all(config_path.parent().expect("config parent")).expect("haddock home");
+        fs::create_dir_all(paths.config_path.parent().expect("config parent"))
+            .expect("haddock home");
         fs::write(
-            &config_path,
+            &paths.config_path,
             "watch_dirs = [\"~/dev/ios\"]\nprefix = \"team-\"\nsuffix = \"-repo\"",
         )
         .expect("failed to write config");
 
-        let output = run(&RuntimePaths {
-            home_dir,
-            config_path,
-            bin_dir: bin_dir.clone(),
-            aliases_path: aliases_path.clone(),
-        })
-        .expect("generation should succeed");
+        let output = run(&paths).expect("generation should succeed");
 
         assert!(output.contains("created `team-Aucast-repo`"));
-        assert!(bin_dir.join("team-Aucast-repo").exists());
+        assert!(paths.bin_dir.join("team-Aucast-repo").exists());
 
-        let aliases = fs::read_to_string(aliases_path).expect("aliases file should exist");
+        let aliases = fs::read_to_string(&paths.aliases_path).expect("aliases file should exist");
         assert!(aliases.contains("alias team-Aucast-repo=\"source '"));
+        assert!(fs::read_to_string(&paths.fish_aliases_path)
+            .expect("fish aliases should exist")
+            .contains("function team-Aucast-repo"));
     }
 
     #[test]
@@ -450,18 +532,17 @@ mod tests {
         let temp = TestDir::new();
         let home_dir = temp.path.join("home");
         let haddock_home = home_dir.join(".haddock");
-        let bin_dir = haddock_home.join("bin");
-        let aliases_path = haddock_home.join("aliases.sh");
-        let config_path = haddock_home.join("config.toml");
+        let paths = runtime_paths(&home_dir, &haddock_home);
         let ios_watch_dir = home_dir.join("dev").join("ios");
         let web_watch_dir = home_dir.join("dev").join("web");
 
-        fs::create_dir_all(&bin_dir).expect("failed to create bin dir");
+        fs::create_dir_all(&paths.bin_dir).expect("failed to create bin dir");
         fs::create_dir_all(ios_watch_dir.join("Aucast")).expect("failed to create Aucast");
         fs::create_dir_all(web_watch_dir.join("Portal")).expect("failed to create Portal");
-        fs::create_dir_all(config_path.parent().expect("config parent")).expect("haddock home");
+        fs::create_dir_all(paths.config_path.parent().expect("config parent"))
+            .expect("haddock home");
         fs::write(
-            &config_path,
+            &paths.config_path,
             r#"[[watch]]
 dir = "~/dev/ios"
 prefix = "ios-"
@@ -472,21 +553,18 @@ dir = "~/dev/web"
         )
         .expect("failed to write config");
 
-        let output = run(&RuntimePaths {
-            home_dir,
-            config_path,
-            bin_dir: bin_dir.clone(),
-            aliases_path: aliases_path.clone(),
-        })
-        .expect("generation should succeed");
+        let output = run(&paths).expect("generation should succeed");
 
         assert!(output.contains("created `ios-Aucast`"));
         assert!(output.contains("created `Portal`"));
-        assert!(bin_dir.join("ios-Aucast").exists());
-        assert!(bin_dir.join("Portal").exists());
+        assert!(paths.bin_dir.join("ios-Aucast").exists());
+        assert!(paths.bin_dir.join("Portal").exists());
 
-        let aliases = fs::read_to_string(aliases_path).expect("aliases file should exist");
+        let aliases = fs::read_to_string(&paths.aliases_path).expect("aliases file should exist");
         assert!(aliases.contains("alias ios-Aucast=\"source '"));
         assert!(aliases.contains("alias Portal=\"source '"));
+        assert!(fs::read_to_string(&paths.nushell_aliases_path)
+            .expect("nushell aliases should exist")
+            .contains("def --env ios-Aucast []"));
     }
 }

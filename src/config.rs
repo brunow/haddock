@@ -84,6 +84,46 @@ pub(crate) fn load_config(config_path: &Path, home_dir: &Path) -> Result<Config,
     })
 }
 
+/// Writes a minimal configuration file containing the watched directories.
+pub(crate) fn write_config(
+    config_path: &Path,
+    home_dir: &Path,
+    watch_dirs: &[PathBuf],
+) -> Result<(), String> {
+    if let Some(parent) = config_path.parent() {
+        fs::create_dir_all(parent).map_err(|error| {
+            format!(
+                "failed to create config directory `{}`: {error}",
+                parent.display()
+            )
+        })?;
+    }
+
+    fs::write(config_path, render_config(home_dir, watch_dirs)).map_err(|error| {
+        format!(
+            "failed to write config `{}`: {error}",
+            config_path.display()
+        )
+    })
+}
+
+/// Renders the canonical `config.toml` content for the given watch list.
+pub(crate) fn render_config(home_dir: &Path, watch_dirs: &[PathBuf]) -> String {
+    let mut lines = vec!["watch_dirs = [".to_string()];
+
+    for watch_dir in watch_dirs {
+        lines.push(format!(
+            "  {},",
+            toml_string_literal(&display_path_for_config(watch_dir, home_dir))
+        ));
+    }
+
+    lines.push("]".to_string());
+    lines.push(String::new());
+
+    lines.join("\n")
+}
+
 /// Parses the current `config.toml` layout.
 ///
 /// Only the root table, `[generate]`, and repeated `[[watch]]` entries are
@@ -364,7 +404,7 @@ fn parse_string_literal_prefix(value: &str) -> Result<ParsedLiteral, String> {
 }
 
 /// Expands `~` and relative paths against the resolved home directory.
-fn expand_path(value: &str, home_dir: &Path) -> PathBuf {
+pub(crate) fn expand_path(value: &str, home_dir: &Path) -> PathBuf {
     let trimmed = value.trim();
 
     if trimmed == "~" {
@@ -383,13 +423,50 @@ fn expand_path(value: &str, home_dir: &Path) -> PathBuf {
     }
 }
 
+fn display_path_for_config(path: &Path, home_dir: &Path) -> String {
+    if path == home_dir {
+        return "~".to_string();
+    }
+
+    if let Ok(stripped) = path.strip_prefix(home_dir) {
+        if stripped.as_os_str().is_empty() {
+            return "~".to_string();
+        }
+
+        return format!("~/{}", stripped.display());
+    }
+
+    path.display().to_string()
+}
+
+fn toml_string_literal(value: &str) -> String {
+    let mut escaped = String::from("\"");
+
+    for character in value.chars() {
+        match character {
+            '\\' => escaped.push_str("\\\\"),
+            '"' => escaped.push_str("\\\""),
+            '\n' => escaped.push_str("\\n"),
+            '\r' => escaped.push_str("\\r"),
+            '\t' => escaped.push_str("\\t"),
+            other => escaped.push(other),
+        }
+    }
+
+    escaped.push('"');
+    escaped
+}
+
 #[cfg(test)]
 mod tests {
     use std::fs;
+    use std::path::PathBuf;
 
     use crate::test_support::TestDir;
 
-    use super::{load_config, parse_config, parse_legacy_config, WatchDirConfig};
+    use super::{
+        load_config, parse_config, parse_legacy_config, render_config, write_config, WatchDirConfig,
+    };
 
     #[test]
     fn parse_config_reads_generate_section_arrays() {
@@ -454,5 +531,36 @@ mod tests {
                 suffix: String::new(),
             }]
         );
+    }
+
+    #[test]
+    fn render_config_uses_home_relative_paths() {
+        let home_dir = PathBuf::from("/tmp/example-home");
+        let rendered = render_config(
+            &home_dir,
+            &[
+                home_dir.join("dev/ios"),
+                PathBuf::from("/opt/shared/projects"),
+            ],
+        );
+
+        assert_eq!(
+            rendered,
+            "watch_dirs = [\n  \"~/dev/ios\",\n  \"/opt/shared/projects\",\n]\n"
+        );
+    }
+
+    #[test]
+    fn write_config_persists_rendered_content() {
+        let temp = TestDir::new();
+        let home_dir = temp.path.join("home");
+        fs::create_dir_all(&home_dir).expect("failed to create home dir");
+        let config_path = temp.path.join("nested").join("config.toml");
+
+        write_config(&config_path, &home_dir, &[home_dir.join("dev/ios")])
+            .expect("config should be written");
+
+        let content = fs::read_to_string(config_path).expect("config should exist");
+        assert_eq!(content, "watch_dirs = [\n  \"~/dev/ios\",\n]\n");
     }
 }

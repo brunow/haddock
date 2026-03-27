@@ -33,6 +33,7 @@ where
             Ok(commands::usage_text())
         }
         [command] if command == "generate" => commands::generate::run(&RuntimePaths::from_env()?),
+        [command] if command == "setup" => commands::setup::run(&RuntimePaths::from_env()?),
         _ => Err(format!(
             "unknown command `{}`\n\n{}",
             args.join(" "),
