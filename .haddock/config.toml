@@ -1,0 +1,6 @@
+directories = [
+    "~/dev/ios",
+    "~/dev/android",
+    "~/dev/web",
+    "~/dev/python",
+]
