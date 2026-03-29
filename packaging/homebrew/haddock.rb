@@ -2,7 +2,7 @@ class Haddock < Formula
   desc "Generate shell-friendly project launchers for fast directory jumping"
   homepage "https://github.com/brunow/haddock"
   url "https://github.com/brunow/haddock/archive/refs/tags/v0.1.0.tar.gz"
-  sha256 "REPLACE_WITH_RELEASE_TARBALL_SHA256"
+  sha256 "118f124e3f2ac82bc2ac48f82989dcbf4ebd9406975f46cac34f9edb3efb2126"
   license "MIT"
 
   depends_on "rust" => :build
@@ -23,7 +23,7 @@ class Haddock < Formula
 
     system bin/"haddock", "generate"
 
-    assert_predicate testpath/".haddock/bin/App", :exist?
-    assert_predicate testpath/".haddock/aliases.sh", :exist?
+    assert_path_exists testpath/".haddock/bin/App"
+    assert_path_exists testpath/".haddock/aliases.sh"
   end
 end
