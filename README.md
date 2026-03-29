@@ -1,53 +1,113 @@
 # haddock
 
-`haddock` is a small Rust CLI that generates directory alias files from watched directories.
+`haddock` is a small Rust CLI for turning project directories into shell commands.
 
-The goal is fast project navigation. You point `haddock` at one or more parent directories such as `~/dev/ios` or `~/dev/web`, and it creates one file per child project inside `~/.haddock/bin` plus a generated aliases file at `~/.haddock/aliases.sh`.
+Point it at one or more parent directories such as `~/dev/ios` or `~/dev/web`, run `haddock generate`, and it will create:
 
-## What `haddock generate` does
+- launcher files under `~/.haddock/bin`
+- shell snippets under `~/.haddock/aliases.sh`, `~/.haddock/aliases.fish`, and `~/.haddock/aliases.nu`
 
-Given a directory like:
+The result is fast project navigation from your shell.
+
+## How it works
+
+If you watch a directory like this:
 
 ```text
 ~/dev/ios
 ├── Aucast
-├── Thum
-└── AnotherApp
+├── AnotherApp
+└── Thum
 ```
 
-Running:
-
-```bash
-haddock generate
-```
-
-creates files like:
+then `haddock generate` creates launchers for the immediate child directories:
 
 ```text
 ~/.haddock/bin/Aucast
-~/.haddock/bin/Thum
 ~/.haddock/bin/AnotherApp
+~/.haddock/bin/Thum
 ```
 
-Each generated file contains a `cd` command for the matching project directory, and `haddock` keeps the generated aliases file in sync with those entries.
+For POSIX shells, `haddock` also writes aliases like:
 
-## How to use it
-
-A normal executable cannot change the working directory of the shell that started it. To make navigation work, `haddock` generates aliases that source the generated files:
-
-```bash
-alias Driving="source '/Users/cesar4/.haddock/bin/Driving'"
+```sh
+alias Aucast="source '/Users/you/.haddock/bin/Aucast'"
 ```
 
-When the alias is executed, the sourced file runs `cd` in the current shell.
+Sourcing the launcher matters: a normal executable cannot change the working directory of the shell that started it, but sourced shell code can.
+
+## `haddock generate`
+
+Scans watched directories and refreshes the generated launchers and shell snippets.
+
+```sh
+haddock generate
+```
+
+## Install
+
+Build locally:
+
+```sh
+cargo build
+```
+
+Run without installing:
+
+```sh
+cargo run -- generate
+```
+
+Install the binary:
+
+```sh
+cargo install --path .
+```
+
+## Quick Start
+
+Create `~/.haddock/config.toml`:
+
+```toml
+watch_dirs = [
+  "~/dev/ios",
+  "~/dev/web",
+]
+```
+
+Generate launchers:
+
+```sh
+haddock generate
+```
+
+Add this to `~/.zshrc`, `~/.bashrc`, or another POSIX shell startup file:
+
+```sh
+export PATH="$HOME/.haddock/bin:$PATH"
+source "$HOME/.haddock/aliases.sh"
+```
+
+Reload your shell and jump directly into a project:
+
+```sh
+Aucast
+```
 
 ## Config
 
-The global config file lives at:
+The global config file lives at `~/.haddock/config.toml`.
 
-```text
-~/.haddock/config.toml
+The simplest format is a plain watch list:
+
+```toml
+watch_dirs = [
+  "~/dev/ios",
+  "~/dev/web",
+]
 ```
+
+If you want generated command names to include prefixes or suffixes, use the richer form:
 
 ```toml
 [generate]
@@ -62,85 +122,73 @@ prefix = "ios-"
 dir = "~/dev/web"
 ```
 
-`haddock` scans each watched directory and generates a launcher for every immediate child directory.
-Top-level `prefix` and `suffix` act as defaults. Add them inside a `[[watch]]` entry to apply them only to one watched directory.
+That configuration would generate names like:
 
-## Install and run
+- `ios-Aucast-dev`
+- `work-MarketingSite-dev`
 
-Build locally:
+Notes:
 
-```bash
-cargo build
+- `prefix` and `suffix` at the top level or inside `[generate]` act as defaults.
+- Per-directory overrides belong inside `[[watch]]`.
+- `haddock` scans only the immediate child directories of each watched directory.
+- Hidden directories and non-directory entries are ignored.
+
+## `haddock setup`
+
+Interactively creates config and installs managed shell blocks into supported shell startup files.
+
+```sh
+haddock setup
 ```
 
-Run without installing:
+`setup` can:
 
-```bash
-cargo run -- generate
-```
+- prompt for watch directories when no config exists yet
+- add managed blocks to `.zshrc` and `.bashrc`
+- update `.zprofile`, `.bash_profile`, `.profile`, and `.kshrc` when appropriate
+- configure `fish` and Nushell if their config directories already exist
+- optionally run `haddock generate` whenever a shell starts
+- optionally add a short `ha` alias for `haddock`
 
-Start a project shell from `.haddock.toml`:
+## Shell Integration
 
-```bash
-cargo run -- project start
-cargo run -- project start api
-```
+`haddock generate` writes shell-native snippets for:
 
-Interactive setup:
+- POSIX shells: `~/.haddock/aliases.sh`
+- fish: `~/.haddock/aliases.fish`
+- Nushell: `~/.haddock/aliases.nu`
 
-```bash
-cargo run -- setup
-```
+For `zsh`, `bash`, and similar shells, add:
 
-Install the binary:
-
-```bash
-cargo install --path .
-```
-
-## Shell setup
-
-Add `haddock`'s generated files to your shell setup by updating `PATH` and sourcing the aliases file from your shell config such as `~/.zshrc` or `~/.bashrc`:
-
-```bash
+```sh
 export PATH="$HOME/.haddock/bin:$PATH"
 source "$HOME/.haddock/aliases.sh"
 ```
 
-This makes the generated launcher files under `~/.haddock/bin` available in your shell and loads the aliases that `haddock generate` maintains.
+For `fish` and Nushell, add `~/.haddock/bin` to your shell path and source the matching generated file from that shell's config.
 
-After each `haddock generate`, the aliases file is refreshed to match the watched directories.
+If you prefer not to edit shell files manually, use [`haddock setup`](#haddock-setup).
 
-`generate` also writes shell-native files for:
+## `haddock project start`
 
-- `fish`: `~/.haddock/aliases.fish`
-- `nushell`: `~/.haddock/aliases.nu`
+Finds a project-local `.haddock.toml`, runs the selected commands, and then hands off to an interactive shell.
 
-If you want `haddock` to do that interactively, run:
+`haddock project start` looks for `.haddock.toml` in the current directory and then walks upward until it finds one.
 
-```bash
-haddock setup
+By default it runs the `global` section:
+
+```sh
+haddock project start
 ```
 
-`setup` asks which directories to watch, installs managed shell blocks into `~/.zshrc` and `~/.bashrc`, updates common profile files when they already exist, and also configures `fish` and `nushell` when their config directories already exist. It can optionally add `haddock generate` on shell startup plus a short `ha` alias.
+You can also run a named section:
 
-## Behavior
+```sh
+haddock project start api
+```
 
-- Hidden directories are ignored.
-- Non-directory entries are ignored.
-- Existing files in `~/.haddock/bin` that were not created by `haddock` are preserved.
-- Old generated files previously created by `haddock` are removed when they no longer match the watched directories.
-- Alias entries for deleted projects are removed from `~/.haddock/aliases.sh`.
-- If two projects produce the same alias name, `haddock` skips that name and prints a warning.
-- Some directory names are sanitized into safer command names for shell usage.
-
-## Project environments
-
-`haddock project start` looks for `.haddock.toml` in the current directory and then walks upward until it finds one. It defaults to the `global` section, runs that section's commands with `/bin/sh`, and then hands off to an interactive shell so you can work inside the prepared environment.
-
-Use `haddock project start api` to run a different section such as `api`.
-
-Example:
+Example `.haddock.toml`:
 
 ```toml
 [global]
@@ -157,7 +205,7 @@ commands = [
 ]
 ```
 
-You can also use a multiline shell script instead of an array:
+You can use a multiline script instead of `commands`:
 
 ```toml
 [api]
@@ -168,47 +216,53 @@ export SERVICE=api
 """
 ```
 
-Each section also gets these environment variables inside the started shell:
+When the shell starts, `haddock` exports:
 
 - `HADDOCK_PROJECT_ROOT`
 - `HADDOCK_PROJECT_FILE`
 - `HADDOCK_PROJECT_SECTION`
 
-## Example workflow
+## Behavior
 
-Create config:
+- Existing files in `~/.haddock/bin` that are not managed by `haddock` are preserved.
+- Old managed launchers are removed when their projects disappear.
+- Deleted projects are also removed from generated alias files.
+- If multiple projects resolve to the same command name, `haddock` skips that name and prints a warning.
+- Command names are sanitized to be safer for shell use.
+- Case-only command name differences are preserved for aliases, and the on-disk launcher filenames are disambiguated when needed.
 
-```bash
-mkdir -p ~/.haddock
-printf '[generate]\nsuffix = "-repo"\n\n[[watch]]\ndir = "~/dev/ios"\nprefix = "ios-"\n\n[[watch]]\ndir = "~/dev/web"\n' > ~/.haddock/config.toml
-```
+## Environment Overrides
 
-Generate launchers:
+For testing or custom layouts, `haddock` supports these environment variables:
 
-```bash
-haddock generate
-```
-
-Source the aliases file:
-
-```bash
-source "$HOME/.haddock/aliases.sh"
-```
-
-Jump into the project:
-
-```bash
-ios-Aucast-repo
-```
+- `HADDOCK_HOME`
+- `HADDOCK_CONFIG`
+- `HADDOCK_BIN_DIR`
+- `HADDOCK_ALIASES_FILE`
+- `HADDOCK_FISH_ALIASES_FILE`
+- `HADDOCK_NUSHELL_ALIASES_FILE`
+- `HADDOCK_PROJECT_CONFIG`
 
 ## Development
 
-Run tests:
+Format:
 
-```bash
+```sh
+cargo fmt
+```
+
+Test:
+
+```sh
 cargo test
+```
+
+Lint:
+
+```sh
+cargo clippy --all-targets --all-features -- -D warnings
 ```
 
 ## Why haddock?
 
-Because Haddock is a captain and captains go to the right destination.
+Because Haddock is a captain, and captains should take you to the right place.
