@@ -64,6 +64,12 @@ Install the binary:
 cargo install --path .
 ```
 
+Homebrew tap install after you publish a tagged release:
+
+```sh
+brew install <owner>/haddock/haddock
+```
+
 ## Quick Start
 
 Create `~/.haddock/config.toml`:
@@ -169,6 +175,24 @@ source "$HOME/.haddock/aliases.sh"
 For `fish` and Nushell, add `~/.haddock/bin` to your shell path and source the matching generated file from that shell's config.
 
 If you prefer not to edit shell files manually, use [`haddock setup`](#haddock-setup).
+
+## Homebrew
+
+There is a Homebrew formula template at `packaging/homebrew/haddock.rb`.
+
+To publish through your own tap:
+
+1. Push this repository to GitHub and create a tagged release such as `v0.1.0`.
+2. Create a tap with `brew tap-new <owner>/haddock`.
+3. Copy `packaging/homebrew/haddock.rb` into the tap's `Formula/` directory.
+4. Replace the `<owner>`, `sha256`, and `license` placeholders in the formula.
+5. Test locally with:
+
+```sh
+HOMEBREW_NO_INSTALL_FROM_API=1 brew install --build-from-source <owner>/haddock/haddock
+brew test <owner>/haddock/haddock
+brew audit --new --formula <owner>/haddock/haddock
+```
 
 ## `haddock project start`
 

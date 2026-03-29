@@ -2,5 +2,13 @@
 name = "haddock"
 version = "0.1.0"
 edition = "2021"
+description = "Generate shell-friendly project launchers for fast directory jumping"
+readme = "README.md"
+keywords = ["cli", "shell", "navigation"]
+categories = ["command-line-utilities", "filesystem"]
+# Fill these in before publishing a release tarball or packaging for Homebrew.
+license = "MIT"
+repository = "https://github.com/brunow/haddock"
+homepage = "https://github.com/brunow/haddock"
 
 [dependencies]
