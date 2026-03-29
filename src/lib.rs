@@ -7,6 +7,7 @@
 mod commands;
 mod config;
 mod discovery;
+mod project_config;
 mod report;
 mod runtime;
 
@@ -33,6 +34,7 @@ where
             Ok(commands::usage_text())
         }
         [command] if command == "generate" => commands::generate::run(&RuntimePaths::from_env()?),
+        [command, rest @ ..] if command == "project" => commands::project::run(rest),
         [command] if command == "setup" => commands::setup::run(&RuntimePaths::from_env()?),
         _ => Err(format!(
             "unknown command `{}`\n\n{}",

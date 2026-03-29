@@ -79,6 +79,13 @@ Run without installing:
 cargo run -- generate
 ```
 
+Start a project shell from `.haddock.toml`:
+
+```bash
+cargo run -- project start
+cargo run -- project start api
+```
+
 Interactive setup:
 
 ```bash
@@ -126,6 +133,46 @@ haddock setup
 - Alias entries for deleted projects are removed from `~/.haddock/aliases.sh`.
 - If two projects produce the same alias name, `haddock` skips that name and prints a warning.
 - Some directory names are sanitized into safer command names for shell usage.
+
+## Project environments
+
+`haddock project start` looks for `.haddock.toml` in the current directory and then walks upward until it finds one. It defaults to the `global` section, runs that section's commands with `/bin/sh`, and then hands off to an interactive shell so you can work inside the prepared environment.
+
+Use `haddock project start api` to run a different section such as `api`.
+
+Example:
+
+```toml
+[global]
+commands = [
+  "export APP_ENV=dev",
+  ". .venv/bin/activate",
+]
+
+[api]
+commands = [
+  "cd api",
+  ". .venv/bin/activate",
+  "export SERVICE=api",
+]
+```
+
+You can also use a multiline shell script instead of an array:
+
+```toml
+[api]
+sh = """
+cd api
+. .venv/bin/activate
+export SERVICE=api
+"""
+```
+
+Each section also gets these environment variables inside the started shell:
+
+- `HADDOCK_PROJECT_ROOT`
+- `HADDOCK_PROJECT_FILE`
+- `HADDOCK_PROJECT_SECTION`
 
 ## Example workflow
 
